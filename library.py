@@ -1,52 +1,103 @@
+from db import get_connection
 from book import Book
 from member import Member
 
 class Library:
-    def __init__(self):
-        self.books={}
-        self.members={}
-        
-    def add_book(self,book_id,title,author,copies=1):
-        if book_id in self.books:
-            self.books[book_id].copies += copies
+    def add_book(self, book_id, title, author, copies=1):
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT copies FROM books WHERE book_id=%s", (book_id,))
+        result = cursor.fetchone()
+
+        if result:
+            cursor.execute(
+                "UPDATE books SET copies = copies + %s WHERE book_id=%s",
+                (copies, book_id)
+            )
         else:
-            self.books[book_id] = Book(book_id,title,author,copies)
-            
+            cursor.execute(
+                "INSERT INTO books VALUES (%s, %s, %s, %s)",
+                (book_id, title, author, copies)
+            )
+
+        conn.commit()
+        conn.close()
+
     def display_books(self):
-        if not self.books:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT * FROM books")
+        books = cursor.fetchall()
+
+        if not books:
             print("No books available.")
-            return
-        for book in self.books.values():
-            print(book)
-            
-    def register_member(self,member_id,name):
-        if member_id in self.members:
+        else:
+            for b in books:
+                print(Book(*b))
+
+        conn.close()
+
+    def register_member(self, member_id, name):
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT * FROM members WHERE member_id=%s", (member_id,))
+        if cursor.fetchone():
             print("Member already exists!")
         else:
-            self.members[member_id] = Member(member_id,name)
-    
-    def borrow_book(self,member_id,book_id):
-        if member_id not in self.members:
-            print("member not found!")
-            return
-        if book_id not in self.books:
+            cursor.execute(
+                "INSERT INTO members VALUES (%s, %s)",
+                (member_id, name)
+            )
+            conn.commit()
+            print("Member registered successfully")
+
+        conn.close()
+
+    def borrow_book(self, member_id, book_id):
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT copies FROM books WHERE book_id=%s", (book_id,))
+        book = cursor.fetchone()
+
+        if not book:
             print("Book not found")
-            return
-        if self.books[book_id].copies<=0:
-            print("Book is not available")
-            return
-        self.books[book_id].copies -=1
-        self.members[member_id].borrowed_books.append(book_id)
-        print("Book borrowed successfully")
-        
-    def return_book(self,member_id,book_id):
-        if member_id not in self.members:
-            print("Member not found!")
-            return
-        if book_id not in self.members [member_id].borrowed_books:
-            print("This member didn't borrowed this book!")
-            return
-        self.members[member_id].borrowed_books.remove(book_id)
-        self.books[book_id].copies +=1
-        print("Book returned successfully!")
-        
+        elif book[0] <= 0:
+            print("Book not available")
+        else:
+            cursor.execute(
+                "INSERT INTO borrowed_books VALUES (%s, %s)",
+                (member_id, book_id)
+            )
+            cursor.execute(
+                "UPDATE books SET copies = copies - 1 WHERE book_id=%s",
+                (book_id,)
+            )
+            conn.commit()
+            print("Book borrowed successfully")
+
+        conn.close()
+
+    def return_book(self, member_id, book_id):
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "DELETE FROM borrowed_books WHERE member_id=%s AND book_id=%s",
+            (member_id, book_id)
+        )
+
+        if cursor.rowcount == 0:
+            print("This member didn’t borrow this book")
+        else:
+            cursor.execute(
+                "UPDATE books SET copies = copies + 1 WHERE book_id=%s",
+                (book_id,)
+            )
+            conn.commit()
+            print("Book returned successfully")
+
+        conn.close()
